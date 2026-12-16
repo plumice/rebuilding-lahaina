@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # to start the Pages deploy
 
 jobs:
   fetch:
@@ -22,9 +23,23 @@ jobs:
         run: node scripts/fetch-news.mjs
 
       - name: Commit if news changed
+        id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add public/data/news.json
-          git diff --staged --quiet || git commit -m "chore: update news feed [skip ci]"
-          git push
+          if git diff --staged --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "chore: update news feed [skip ci]"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A push made with GITHUB_TOKEN never triggers the Deploy workflow
+      # (and [skip ci] would block it anyway), so start it explicitly.
+      - name: Deploy the updated feed
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main
